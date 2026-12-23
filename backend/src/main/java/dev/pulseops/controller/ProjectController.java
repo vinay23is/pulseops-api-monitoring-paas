@@ -1,5 +1,6 @@
 package dev.pulseops.controller;
 
+import dev.pulseops.dto.project.UpdateWebhookRequest;
 import dev.pulseops.dto.project.CreateProjectRequest;
 import dev.pulseops.dto.project.ProjectResponse;
 import dev.pulseops.entity.User;
@@ -47,6 +48,15 @@ public class ProjectController {
                                @AuthenticationPrincipal UserDetails principal) {
         User user = authService.getCurrentUser(principal.getUsername());
         return projectService.getById(id, user.getId());
+    }
+
+    @PutMapping("/{id}/webhook")
+    @Operation(summary = "Set or clear the project's alert webhook")
+    public ProjectResponse updateWebhook(@PathVariable Long id,
+                                         @Valid @RequestBody UpdateWebhookRequest request,
+                                         @AuthenticationPrincipal UserDetails principal) {
+        User user = authService.getCurrentUser(principal.getUsername());
+        return projectService.updateWebhook(id, user.getId(), request.webhookUrl());
     }
 
     @DeleteMapping("/{id}")

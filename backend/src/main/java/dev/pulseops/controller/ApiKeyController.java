@@ -62,6 +62,6 @@ public class ApiKeyController {
                        @AuthenticationPrincipal UserDetails principal) {
         User user = authService.getCurrentUser(principal.getUsername());
         projectService.getEntityById(projectId, user.getId());
-        apiKeyService.revoke(keyId);
+        apiKeyService.revoke(keyId, projectId);
     }
 }

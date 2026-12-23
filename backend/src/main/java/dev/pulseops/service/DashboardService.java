@@ -1,5 +1,6 @@
 package dev.pulseops.service;
 
+import org.springframework.transaction.annotation.Transactional;
 import dev.pulseops.dto.dashboard.DashboardResponse;
 import dev.pulseops.dto.dashboard.CheckResultSummary;
 import dev.pulseops.dto.monitor.MonitorResponse;
@@ -16,6 +17,7 @@ import java.util.List;
 
 @Service
 @RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class DashboardService {
 
     private final MonitorRepository monitorRepository;

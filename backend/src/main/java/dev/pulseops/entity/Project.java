@@ -25,6 +25,8 @@ public class Project {
 
     private String description;
 
+    private String webhookUrl;
+
     @Column(nullable = false, updatable = false)
     @Builder.Default
     private Instant createdAt = Instant.now();

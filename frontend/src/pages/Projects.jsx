@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Plus, Trash2, ExternalLink, FolderOpen } from 'lucide-react'
-import { listProjects, createProject, deleteProject } from '../api/projects'
+import { Plus, Trash2, ExternalLink, FolderOpen, Webhook } from 'lucide-react'
+import { listProjects, createProject, deleteProject, updateWebhook } from '../api/projects'
 import Modal from '../components/Modal'
 import LoadingSpinner from '../components/LoadingSpinner'
 import { formatDistanceToNow } from 'date-fns'
@@ -13,6 +13,8 @@ export default function Projects() {
   const [form, setForm] = useState({ name: '', slug: '', description: '' })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [webhookProject, setWebhookProject] = useState(null)
+  const [webhookUrl, setWebhookUrl] = useState('')
 
   useEffect(() => {
     listProjects().then(setProjects).finally(() => setLoading(false))
@@ -38,6 +40,27 @@ export default function Projects() {
     }
   }
 
+  function openWebhook(project) {
+    setError('')
+    setWebhookUrl(project.webhookUrl || '')
+    setWebhookProject(project)
+  }
+
+  async function handleWebhookSave(e) {
+    e.preventDefault()
+    setSaving(true)
+    setError('')
+    try {
+      const updated = await updateWebhook(webhookProject.id, webhookUrl)
+      setProjects(ps => ps.map(p => (p.id === updated.id ? updated : p)))
+      setWebhookProject(null)
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to save webhook')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function handleDelete(id) {
     if (!confirm('Delete this project and all its monitors?')) return
     await deleteProject(id)
@@ -53,7 +76,7 @@ export default function Projects() {
           <h1 className="text-2xl font-bold text-white">Projects</h1>
           <p className="text-slate-400 text-sm mt-1">Organize your monitors by project</p>
         </div>
-        <button onClick={() => setShowModal(true)} className="btn-primary flex items-center gap-2">
+        <button onClick={() => { setError(''); setShowModal(true) }} className="btn-primary flex items-center gap-2">
           <Plus size={16} /> New project
         </button>
       </div>
@@ -62,7 +85,7 @@ export default function Projects() {
         <div className="card text-center py-16">
           <FolderOpen size={32} className="text-slate-600 mx-auto mb-3" />
           <p className="text-slate-400 mb-4">No projects yet. Create one to start monitoring.</p>
-          <button onClick={() => setShowModal(true)} className="btn-primary inline-flex items-center gap-2">
+          <button onClick={() => { setError(''); setShowModal(true) }} className="btn-primary inline-flex items-center gap-2">
             <Plus size={16} /> Create first project
           </button>
         </div>
@@ -92,6 +115,14 @@ export default function Projects() {
                 <Link to={`/projects/${p.id}/monitors`} className="btn-primary text-xs">
                   Monitors
                 </Link>
+                <button
+                  onClick={() => openWebhook(p)}
+                  title={p.webhookUrl ? 'Edit alert webhook' : 'Add alert webhook'}
+                  aria-label={p.webhookUrl ? 'Edit alert webhook' : 'Add alert webhook'}
+                  className={`p-2 transition-colors ${p.webhookUrl ? 'text-emerald-400' : 'text-slate-500'} hover:text-white`}
+                >
+                  <Webhook size={15} />
+                </button>
                 <button onClick={() => handleDelete(p.id)} className="p-2 text-slate-500 hover:text-red-400 transition-colors">
                   <Trash2 size={15} />
                 </button>
@@ -99,6 +130,30 @@ export default function Projects() {
             </div>
           ))}
         </div>
+      )}
+
+      {webhookProject && (
+        <Modal title={`Alert webhook for ${webhookProject.name}`} onClose={() => setWebhookProject(null)}>
+          <form onSubmit={handleWebhookSave} className="space-y-4">
+            {error && <p className="text-sm text-red-400 bg-red-900/20 px-3 py-2 rounded-lg border border-red-800">{error}</p>}
+            <div>
+              <label className="label" htmlFor="webhook-url">Webhook URL</label>
+              <input
+                id="webhook-url"
+                type="url"
+                className="input"
+                placeholder="https://hooks.slack.com/services/…"
+                maxLength={255}
+                value={webhookUrl}
+                onChange={e => setWebhookUrl(e.target.value)}
+              />
+              <p className="text-xs text-slate-500 mt-1">Called when a monitor goes down or recovers. Leave empty to turn it off.</p>
+            </div>
+            <button type="submit" className="btn-primary w-full" disabled={saving}>
+              {saving ? 'Saving...' : 'Save'}
+            </button>
+          </form>
+        </Modal>
       )}
 
       {showModal && (

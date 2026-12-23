@@ -44,7 +44,8 @@ services:
       DB_PASSWORD: pulseops
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      JWT_SECRET: pulseops-super-secret-key-minimum-256-bits-long-for-hs256-algorithm
+      JWT_SECRET: ${JWT_SECRET:-}
+      ALLOW_PRIVATE_TARGETS: ${ALLOW_PRIVATE_TARGETS:-false}
     depends_on:
       postgres:
         condition: service_healthy

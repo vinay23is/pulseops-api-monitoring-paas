@@ -44,8 +44,8 @@ public class ApiKeyService {
     }
 
     @Transactional
-    public void revoke(Long keyId) {
-        ApiKey key = apiKeyRepository.findById(keyId)
+    public void revoke(Long keyId, Long projectId) {
+        ApiKey key = apiKeyRepository.findByIdAndProjectId(keyId, projectId)
                 .orElseThrow(() -> new ResourceNotFoundException("API key not found"));
         key.setActive(false);
         apiKeyRepository.save(key);

@@ -1,7 +1,6 @@
 package dev.pulseops.scheduler;
 
-import dev.pulseops.entity.Monitor;
-import dev.pulseops.repository.MonitorRepository;
+import dev.pulseops.service.MonitorService;
 import dev.pulseops.service.MonitoringMetricsService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -12,7 +11,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 
@@ -22,27 +20,26 @@ import java.util.Map;
 @Slf4j
 public class MonitorScheduler {
 
-    private final MonitorRepository monitorRepository;
+    private final MonitorService monitorService;
     private final RedisTemplate<String, String> redisTemplate;
     private final MonitoringMetricsService metricsService;
 
     @Value("${pulseops.monitor.stream-name:monitor-checks}")
     private String streamName;
 
-    @Scheduled(fixedDelay = 30000)
+    @Scheduled(fixedDelayString = "${pulseops.monitor.dispatch-delay-ms:5000}")
     public void dispatch() {
-        Instant cutoff = Instant.now().minus(25, ChronoUnit.SECONDS);
-        List<Monitor> dueMonitors = monitorRepository.findDueMonitors(cutoff);
-        metricsService.recordDispatchSize(dueMonitors.size());
-        log.debug("Scheduling {} monitors for health check", dueMonitors.size());
+        List<Long> monitorIds = monitorService.claimDueMonitors(Instant.now());
+        metricsService.recordDispatchSize(monitorIds.size());
+        log.debug("Scheduling {} monitors for health check", monitorIds.size());
 
-        for (Monitor monitor : dueMonitors) {
+        for (Long monitorId : monitorIds) {
             try {
-                Map<String, String> payload = Map.of("monitorId", String.valueOf(monitor.getId()));
-                redisTemplate.opsForStream().add(streamName, payload);
+                redisTemplate.opsForStream().add(streamName, Map.of("monitorId", String.valueOf(monitorId)));
             } catch (Exception e) {
                 metricsService.recordEnqueueFailure();
-                log.error("Failed to enqueue monitor {}: {}", monitor.getId(), e.getMessage());
+                monitorService.releaseClaim(monitorId);
+                log.error("Failed to enqueue monitor {}: {}", monitorId, e.getMessage());
             }
         }
     }

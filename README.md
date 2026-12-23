@@ -40,7 +40,7 @@ Teams need to know the moment an API goes down, not when a customer complains. T
 │  │  React/Vite  │───▶│  Spring Boot 3 · Java 21             │ │
 │  │   Nginx:80   │    │                                      │ │
 │  └──────────────┘    │  ┌─────────────┐ ┌────────────────┐ │ │
-│                      │  │  REST APIs  │ │ Scheduler (30s)│ │ │
+│                      │  │  REST APIs  │ │ Scheduler (5s) │ │ │
 │                      │  │  (JWT Auth) │ └───────┬────────┘ │ │
 │                      │  └─────────────┘         │          │ │
 │                      │                    ┌──────▼──────┐   │ │
@@ -62,15 +62,16 @@ Teams need to know the moment an API goes down, not when a customer complains. T
 └────────────────────────────────────────────────────────────────┘
 ```
 
-A `MonitorScheduler` runs every 30s and pushes due monitors onto a Redis Stream (`monitor-checks`). A pool of virtual threads (`MonitorWorker`) consumes that stream, executes the actual HTTP check against the target URL, and writes latency/status results back to PostgreSQL. Failures increment an incident's failure count and open/escalate it; recovery auto-resolves it. Alerts (in-app, mock email, webhook) are dispatched from that same path, with delivery tracked in the database.
+A `MonitorScheduler` runs every 5s, claims the monitors whose own interval has elapsed, and pushes them onto a Redis Stream (`monitor-checks`). A pool of virtual threads (`MonitorWorker`) consumes that stream, executes the actual HTTP check against the target URL, and writes latency/status results back to PostgreSQL. A message is acknowledged only once its result is stored, so checks interrupted by a crash are reclaimed and retried. Failures increment an incident's failure count and open/escalate it; recovery auto-resolves it. Alerts (in-app, mock email, webhook) are dispatched from that same path, with delivery tracked in the database.
 
 ## Key Features
 
 - JWT auth (register/login, BCrypt, stateless tokens) with multi-tenant projects — users own projects, projects own monitors
 - Health check engine decoupled from the API layer via Redis Streams, so check execution scales independently of request traffic
 - Incident lifecycle: auto-open on failure, failure-count tracking, auto-resolve on recovery
-- Alerting system with IN_APP, MOCK_EMAIL, and WEBHOOK channels, including webhook failure logging
+- Alerting system with IN_APP, MOCK_EMAIL (logged, not sent), and per-project WEBHOOK channels, including webhook failure logging
 - Project-scoped API keys (BCrypt-hashed, prefix-based lookup) with a revoke endpoint, plus a Redis sliding-window rate limiter (60 req/min per key)
+- SSRF protection: monitors and webhooks cannot reach private, loopback, or cloud-metadata addresses, checked again on the resolved IP at connect time
 - Public, unauthenticated status pages at `/status/{slug}`
 - Prometheus metrics and a provisioned Grafana datasource, with custom counters/histograms for monitor checks
 - CI pipeline (GitHub Actions) running backend tests, frontend production builds, Docker image builds, Helm chart rendering, and Terraform validation
@@ -103,6 +104,11 @@ docker compose up --build
 | Grafana | http://localhost:3000 (admin/admin) |
 
 Demo login: `demo@pulseops.dev` / `demo123` (seeded automatically).
+
+| Variable | Purpose |
+|---|---|
+| `JWT_SECRET` | Token signing key, at least 32 characters. If unset, a random key is used and sessions end on restart. Set it for any shared or multi-instance deployment. |
+| `ALLOW_PRIVATE_TARGETS` | Set to `true` to monitor `localhost` or private addresses in local development. Default `false`. |
 
 **Local dev without Docker:**
 ```bash

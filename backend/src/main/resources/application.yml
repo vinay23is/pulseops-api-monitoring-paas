@@ -52,13 +52,15 @@ management:
 
 pulseops:
   jwt:
-    secret: ${JWT_SECRET:pulseops-super-secret-key-minimum-256-bits-long-for-hs256-algorithm}
+    secret: ${JWT_SECRET:}   # random per start when unset
     expiration: 86400000   # 24 hours in ms
 
   monitor:
     stream-name: monitor-checks
     consumer-group: workers
-    consumer-name: worker-1
+    consumer-name: ${HOSTNAME:worker-1}   # unique per container
+    dispatch-delay-ms: 5000
+    allow-private-targets: ${ALLOW_PRIVATE_TARGETS:false}   # local development only
 
   rate-limit:
     requests-per-minute: 60

@@ -47,6 +47,9 @@ public class Monitor {
 
     private Instant lastCheckedAt;
 
+    /** When the scheduler should next dispatch this monitor; null means as soon as possible. */
+    private Instant nextCheckAt;
+
     @Column(nullable = false, updatable = false)
     @Builder.Default
     private Instant createdAt = Instant.now();

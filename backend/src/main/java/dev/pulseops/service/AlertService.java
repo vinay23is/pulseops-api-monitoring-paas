@@ -1,5 +1,7 @@
 package dev.pulseops.service;
 
+import java.time.Duration;
+import java.util.Map;
 import dev.pulseops.dto.alert.AlertResponse;
 import dev.pulseops.entity.Alert;
 import dev.pulseops.entity.Monitor;
@@ -11,7 +13,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.reactive.function.client.WebClient;
 
 import java.time.Instant;
 import java.util.List;
@@ -21,16 +22,19 @@ import java.util.List;
 @Slf4j
 public class AlertService {
 
-    private final AlertRepository alertRepository;
-    private final WebClient.Builder webClientBuilder;
+    private static final Duration WEBHOOK_TIMEOUT = Duration.ofSeconds(5);
 
-    @Transactional
+    private final AlertRepository alertRepository;
+    private final OutboundHttpClient httpClient;
+
+    /**
+     * Not transactional on purpose: each alert commits on its own, and no database connection
+     * is held while the webhook call is in flight.
+     */
     public void fireAlerts(Monitor monitor, String message) {
         createInAppAlert(monitor, message);
         createMockEmailAlert(monitor, message);
-        if (monitor.getProject() != null) {
-            fireWebhookIfConfigured(monitor, message);
-        }
+        fireWebhookIfConfigured(monitor, message);
     }
 
     private void createInAppAlert(Monitor monitor, String message) {
@@ -57,8 +61,8 @@ public class AlertService {
     }
 
     private void fireWebhookIfConfigured(Monitor monitor, String message) {
-        // Webhook URL can be stored on project description for demo; real impl would use AlertConfig entity
-        String webhookUrl = null; // Future: fetch from alert config
+        String webhookUrl = monitor.getProject().getWebhookUrl();
+        if (webhookUrl == null || webhookUrl.isBlank()) return;
 
         Alert alert = Alert.builder()
                 .monitor(monitor)
@@ -66,32 +70,31 @@ public class AlertService {
                 .message(message)
                 .webhookUrl(webhookUrl)
                 .build();
-
-        if (webhookUrl != null && !webhookUrl.isBlank()) {
-            try {
-                webClientBuilder.build()
-                        .post().uri(webhookUrl)
-                        .bodyValue(java.util.Map.of("monitor", monitor.getName(), "message", message, "timestamp", Instant.now().toString()))
-                        .retrieve().toBodilessEntity().block(java.time.Duration.ofSeconds(5));
-                alert.setStatus(AlertStatus.SENT);
-                alert.setSentAt(Instant.now());
-            } catch (Exception e) {
-                alert.setStatus(AlertStatus.FAILED);
-                alert.setFailureReason(e.getMessage());
-                log.warn("Webhook delivery failed for monitor {}: {}", monitor.getName(), e.getMessage());
-            }
-        } else {
-            alert.setStatus(AlertStatus.PENDING);
+        try {
+            int status = httpClient.postJson(webhookUrl, Map.of(
+                    "text", message, // the field Slack-compatible receivers display
+                    "monitor", monitor.getName(),
+                    "message", message,
+                    "timestamp", Instant.now().toString()), WEBHOOK_TIMEOUT);
+            if (status / 100 != 2) throw new IllegalStateException("Webhook returned HTTP " + status);
+            alert.setStatus(AlertStatus.SENT);
+            alert.setSentAt(Instant.now());
+        } catch (Exception e) {
+            alert.setStatus(AlertStatus.FAILED);
+            alert.setFailureReason(OutboundHttpClient.describe(e));
+            log.warn("Webhook delivery failed for monitor {}: {}", monitor.getName(), e.getMessage());
         }
         alertRepository.save(alert);
     }
 
+    @Transactional(readOnly = true)
     public List<AlertResponse> getByUser(Long userId, int limit) {
         return alertRepository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, limit)).stream()
                 .map(AlertResponse::from)
                 .toList();
     }
 
+    @Transactional(readOnly = true)
     public List<AlertResponse> getByProject(Long projectId, int limit) {
         return alertRepository.findByProjectIdOrderByCreatedAtDesc(projectId, PageRequest.of(0, limit)).stream()
                 .map(AlertResponse::from)

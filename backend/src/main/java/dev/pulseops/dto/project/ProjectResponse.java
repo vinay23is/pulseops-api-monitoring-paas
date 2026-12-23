@@ -8,6 +8,7 @@ public record ProjectResponse(
         String name,
         String slug,
         String description,
+        String webhookUrl,
         Instant createdAt,
         long monitorCount
 ) {
@@ -17,6 +18,7 @@ public record ProjectResponse(
                 project.getName(),
                 project.getSlug(),
                 project.getDescription(),
+                project.getWebhookUrl(),
                 project.getCreatedAt(),
                 project.getMonitors() != null ? project.getMonitors().size() : 0
         );
